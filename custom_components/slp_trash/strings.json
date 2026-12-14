@@ -1,0 +1,22 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "St. Louis Park Trash",
+        "description": "Pick your collection day and one date when recycling is collected (past or future). The holiday schedule is fetched from the city's Collection Schedule page.",
+        "data": {
+          "collection_weekday": "Collection day",
+          "recycling_anchor": "A recycling collection date",
+          "organics": "Track organics (weekly)",
+          "yard_waste": "Track yard waste (April-November)"
+        }
+      }
+    },
+    "error": {
+      "anchor_weekday_mismatch": "That date is not on your collection day."
+    },
+    "abort": {
+      "already_configured": "This schedule is already configured."
+    }
+  }
+}

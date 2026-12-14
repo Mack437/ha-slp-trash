@@ -1,0 +1,11 @@
+{
+  "domain": "slp_trash",
+  "name": "St. Louis Park Trash",
+  "codeowners": ["@Mack437"],
+  "config_flow": true,
+  "documentation": "https://github.com/Mack437/ha-slp-trash",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/Mack437/ha-slp-trash/issues",
+  "version": "1.0.0"
+}
