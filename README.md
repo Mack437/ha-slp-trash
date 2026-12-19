@@ -2,8 +2,9 @@
 
 Trash, recycling, organics, and yard waste pickups for St. Louis Park, MN
 city collection, with holiday delays checked against the city. Also tracks
-whether garbage/recycling were actually picked up, marked by an external
-watcher (for example a driveway-camera vision automation).
+whether garbage/recycling carts were put out and actually picked up,
+marked by an external watcher (for example a driveway-camera vision
+automation).
 
 ## How it works
 
@@ -35,6 +36,16 @@ Entity IDs below are what Home Assistant generates from the device name
   Attributes: `collection_date`, `detected_at`, `last_detected_at`,
   `last_collection_date`, `marked_picked_up`, `source`, `camera_entity`,
   `check_time`, `garbage_check_time`, `recycling_check_time`.
+- `binary_sensor.st_louis_park_trash_garbage_cart_out`,
+  `binary_sensor.st_louis_park_trash_recycling_cart_out` — on when the
+  cart was verified at the curb for the upcoming/current collection
+  (night-before or morning-of check); auto-reset after that collection
+  date passes. Attributes: `collection_date`, `detected_at`,
+  `last_detected_at`, `last_collection_date`, `verified_out`
+  (`true` = verified at curb, `false` = verified NOT out, `null` =
+  not checked yet for this collection), `source`, `camera_entity`,
+  `helper_entity`, `carts_out_night_check_time`,
+  `carts_out_morning_check_time`.
 - `calendar.st_louis_park_trash_trash_collection` — upcoming pickups
   (7 a.m. set-out).
 
@@ -64,25 +75,57 @@ across restarts and `last_detected_at` is kept. A typical automation:
 on collection day at the check time, if the picked-up sensor is still
 off, notify that the cart may have been missed.
 
-`slp_trash.reset_pickups` clears stored marks (optional `waste_type` to
-clear only one).
+`slp_trash.reset_pickups` clears stored pickup marks (optional
+`waste_type` to clear only one; carts-out state is kept).
+
+## Carts-out detection
+
+Same watcher, earlier question: were the carts put out in the first
+place? Set the check times in Configure (defaults: night before
+21:00, morning of 06:30). At each check the watcher looks at the cart
+camera and calls:
+
+```yaml
+action: slp_trash.mark_cart_out
+data:
+  waste_type: garbage    # or recycling
+  out: true              # optional, default true; false = verified NOT out
+  detected_at: "2026-12-17T21:00:00-06:00"  # optional, default now
+  source: camera         # optional, default "service"
+```
+
+Collection-date semantics: an evening check the day before a pickup
+belongs to tomorrow's collection, a morning-of check belongs to
+today's, and an earlier check belongs to the next pickup within one
+collection interval. The cart-out sensor reads on from verification
+until that collection date passes, then auto-resets; the mark is
+persisted across restarts. A typical automation: at the night-before
+check time, if a cart due tomorrow has `verified_out` false/null,
+notify to put it out; same at the morning check as a last chance.
 
 ### Helper mirroring (for watchers that cannot call the service)
 
 If the watcher can only toggle `input_boolean` helpers — for example a
 service bridge whose allowlist includes `input_boolean` but not
-`slp_trash` — create two helpers (e.g. `input_boolean.garbage_picked_up`
-and `input_boolean.recycling_picked_up`) and select them in Configure.
-Then:
+`slp_trash` — create helpers (e.g. `input_boolean.garbage_picked_up`,
+`input_boolean.recycling_picked_up`, `input_boolean.garbage_cart_out`,
+`input_boolean.recycling_cart_out`) and select them in Configure. Then:
 
-- Turning a helper on (collection day) marks that type picked up, with
-  `source: helper`; turning it off records not-picked-up.
-- `slp_trash.mark_picked_up` / `reset_pickups` also turn the helper
-  on/off, so both paths stay in sync.
-- The integration turns helpers off at midnight, and a helper left on
-  from a previous day does not count as today's pickup.
-- The binary sensor follows the helper in addition to service-marked
-  state, but only on a collection day for that type.
+- Turning a picked-up helper on (collection day) marks that type
+  picked up, with `source: helper`; turning it off records
+  not-picked-up.
+- Turning a cart-out helper on marks that cart verified out (an
+  evening toggle belongs to tomorrow's collection, a morning toggle
+  to today's); turning it off the same day records verified not-out.
+- `slp_trash.mark_picked_up` / `mark_cart_out` / `reset_pickups` also
+  turn the matching helper on/off, so both paths stay in sync.
+- The integration turns all helpers off at midnight. A picked-up
+  helper left on from a previous day does not count as today's
+  pickup, and a cart-out helper left on from before last night does
+  not count as verified out; the stored record carries cart-out
+  state past the midnight helper reset into collection morning.
+- The binary sensors follow their helpers in addition to
+  service-marked state.
 
 ## Install (HACS custom repository)
 
@@ -91,5 +134,6 @@ Then:
 2. Download "St. Louis Park Trash", restart Home Assistant.
 3. Settings -> Devices & services -> Add Integration ->
    "St. Louis Park Trash". Pick your collection day and one date when
-   recycling is collected. Optionally pick the cart camera and pickup
-   check times; both can also be set later via Configure.
+   recycling is collected. Optionally pick the cart camera, pickup
+   check times, and carts-out check times; all can also be set later
+   via Configure.

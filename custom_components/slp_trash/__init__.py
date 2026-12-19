@@ -7,7 +7,10 @@ configured collection day.
 Pickup detection: an external watcher (e.g. a driveway-camera vision
 automation) marks garbage/recycling picked up via the
 slp_trash.mark_picked_up service; the binary sensors hold that state
-for the collection day and auto-reset the next day.
+for the collection day and auto-reset the next day. Carts-out
+detection works the same way via slp_trash.mark_cart_out: a
+night-before check belongs to tomorrow's collection, a morning-of
+check to today's.
 """
 from __future__ import annotations
 
@@ -27,9 +30,11 @@ PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.CALENDAR]
 
 SERVICE_MARK_PICKED_UP = "mark_picked_up"
 SERVICE_RESET_PICKUPS = "reset_pickups"
+SERVICE_MARK_CART_OUT = "mark_cart_out"
 
 ATTR_WASTE_TYPE = "waste_type"
 ATTR_PICKED_UP = "picked_up"
+ATTR_OUT = "out"
 ATTR_DETECTED_AT = "detected_at"
 ATTR_SOURCE = "source"
 
@@ -37,6 +42,15 @@ MARK_PICKED_UP_SCHEMA = vol.Schema(
     {
         vol.Required(ATTR_WASTE_TYPE): vol.In(PICKUP_TYPES),
         vol.Optional(ATTR_PICKED_UP, default=True): cv.boolean,
+        vol.Optional(ATTR_DETECTED_AT): cv.datetime,
+        vol.Optional(ATTR_SOURCE, default="service"): cv.string,
+    }
+)
+
+MARK_CART_OUT_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_WASTE_TYPE): vol.In(PICKUP_TYPES),
+        vol.Optional(ATTR_OUT, default=True): cv.boolean,
         vol.Optional(ATTR_DETECTED_AT): cv.datetime,
         vol.Optional(ATTR_SOURCE, default="service"): cv.string,
     }
@@ -87,8 +101,8 @@ def _coordinators(hass: HomeAssistant) -> list[SlpTrashCoordinator]:
 
 
 def _register_services(hass: HomeAssistant) -> None:
-    if hass.services.has_service(DOMAIN, SERVICE_MARK_PICKED_UP):
-        return
+    # Register per service so an upgrade that adds a service picks it
+    # up on entry reload, not only on HA restart.
 
     async def _mark_picked_up(call: ServiceCall) -> None:
         detected_at = call.data.get(ATTR_DETECTED_AT)
@@ -110,15 +124,38 @@ def _register_services(hass: HomeAssistant) -> None:
                 call.data.get(ATTR_WASTE_TYPE)
             )
 
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_MARK_PICKED_UP,
-        _mark_picked_up,
-        schema=MARK_PICKED_UP_SCHEMA,
-    )
-    hass.services.async_register(
-        DOMAIN,
-        SERVICE_RESET_PICKUPS,
-        _reset_pickups,
-        schema=RESET_PICKUPS_SCHEMA,
-    )
+    async def _mark_cart_out(call: ServiceCall) -> None:
+        detected_at = call.data.get(ATTR_DETECTED_AT)
+        if detected_at is not None and detected_at.tzinfo is None:
+            detected_at = detected_at.replace(
+                tzinfo=dt_util.DEFAULT_TIME_ZONE
+            )
+        for coordinator in _coordinators(hass):
+            await coordinator.async_mark_cart_out(
+                call.data[ATTR_WASTE_TYPE],
+                out=call.data[ATTR_OUT],
+                detected_at=detected_at,
+                source=call.data[ATTR_SOURCE],
+            )
+
+    if not hass.services.has_service(DOMAIN, SERVICE_MARK_PICKED_UP):
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_MARK_PICKED_UP,
+            _mark_picked_up,
+            schema=MARK_PICKED_UP_SCHEMA,
+        )
+    if not hass.services.has_service(DOMAIN, SERVICE_RESET_PICKUPS):
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_RESET_PICKUPS,
+            _reset_pickups,
+            schema=RESET_PICKUPS_SCHEMA,
+        )
+    if not hass.services.has_service(DOMAIN, SERVICE_MARK_CART_OUT):
+        hass.services.async_register(
+            DOMAIN,
+            SERVICE_MARK_CART_OUT,
+            _mark_cart_out,
+            schema=MARK_CART_OUT_SCHEMA,
+        )

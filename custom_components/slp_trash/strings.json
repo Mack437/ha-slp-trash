@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "St. Louis Park Trash",
-        "description": "Pick your collection day and one date when recycling is collected (past or future). The holiday schedule is fetched from the city's Collection Schedule page. Optionally pick the camera that sees your carts and the times pickup should be confirmed by; an external watcher marks pickup via the slp_trash.mark_picked_up service.",
+        "description": "Pick your collection day and one date when recycling is collected (past or future). The holiday schedule is fetched from the city's Collection Schedule page. Optionally pick the camera that sees your carts, the times pickup should be confirmed by, and the night-before/morning-of times carts-out should be verified by; an external watcher marks pickup and carts-out via the slp_trash services.",
         "data": {
           "collection_weekday": "Collection day",
           "recycling_anchor": "A recycling collection date",
@@ -13,7 +13,11 @@
           "garbage_check_time": "Garbage pickup check time",
           "recycling_check_time": "Recycling pickup check time",
           "garbage_helper": "Garbage picked-up helper (optional)",
-          "recycling_helper": "Recycling picked-up helper (optional)"
+          "recycling_helper": "Recycling picked-up helper (optional)",
+          "garbage_cart_out_helper": "Garbage cart-out helper (optional)",
+          "recycling_cart_out_helper": "Recycling cart-out helper (optional)",
+          "carts_out_night_check_time": "Carts-out night-before check time",
+          "carts_out_morning_check_time": "Carts-out morning-of check time"
         }
       }
     },
@@ -28,13 +32,17 @@
     "step": {
       "init": {
         "title": "Pickup detection",
-        "description": "Camera that sees the carts at the curb, the times garbage/recycling pickup should be confirmed by on collection day, and optional input_boolean helpers mirrored with the picked-up state (turn a helper on to mark pickup; the integration turns it off at midnight). Exposed as attributes on the picked-up binary sensors for automations and watchers.",
+        "description": "Camera that sees the carts at the curb, the times garbage/recycling pickup should be confirmed by on collection day, the night-before and morning-of times carts-out should be verified by, and optional input_boolean helpers mirrored with the picked-up and cart-out state (turn a helper on to mark it; the integration turns helpers off at midnight). Exposed as attributes on the binary sensors for automations and watchers.",
         "data": {
           "camera_entity": "Cart camera (optional)",
           "garbage_check_time": "Garbage pickup check time",
           "recycling_check_time": "Recycling pickup check time",
           "garbage_helper": "Garbage picked-up helper (optional)",
-          "recycling_helper": "Recycling picked-up helper (optional)"
+          "recycling_helper": "Recycling picked-up helper (optional)",
+          "garbage_cart_out_helper": "Garbage cart-out helper (optional)",
+          "recycling_cart_out_helper": "Recycling cart-out helper (optional)",
+          "carts_out_night_check_time": "Carts-out night-before check time",
+          "carts_out_morning_check_time": "Carts-out morning-of check time"
         }
       }
     }
@@ -69,6 +77,28 @@
         "waste_type": {
           "name": "Waste type",
           "description": "Only reset this type. Omit to reset both."
+        }
+      }
+    },
+    "mark_cart_out": {
+      "name": "Mark cart out",
+      "description": "Mark the garbage or recycling cart as verified at the curb (or verified NOT out) for its upcoming/current collection. An evening check the day before belongs to tomorrow's collection; a morning-of check belongs to today's. The cart-out binary sensor stays on until that collection date passes, then auto-resets.",
+      "fields": {
+        "waste_type": {
+          "name": "Waste type",
+          "description": "Which cart was checked."
+        },
+        "out": {
+          "name": "Cart out",
+          "description": "False records a verified not-out check."
+        },
+        "detected_at": {
+          "name": "Detected at",
+          "description": "When the cart was checked. Defaults to now; an evening detection the day before a pickup belongs to that pickup, a morning detection to today's."
+        },
+        "source": {
+          "name": "Source",
+          "description": "What checked the cart, e.g. camera. Stored as the sensor's source attribute."
         }
       }
     }

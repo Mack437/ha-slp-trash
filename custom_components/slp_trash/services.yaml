@@ -31,3 +31,27 @@ reset_pickups:
           options:
             - garbage
             - recycling
+
+mark_cart_out:
+  fields:
+    waste_type:
+      required: true
+      selector:
+        select:
+          options:
+            - garbage
+            - recycling
+    out:
+      required: false
+      default: true
+      selector:
+        boolean:
+    detected_at:
+      required: false
+      selector:
+        datetime:
+    source:
+      required: false
+      default: service
+      selector:
+        text:

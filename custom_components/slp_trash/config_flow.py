@@ -15,14 +15,20 @@ from homeassistant.helpers import selector
 
 from .const import (
     CONF_CAMERA_ENTITY,
+    CONF_CARTS_OUT_MORNING_CHECK_TIME,
+    CONF_CARTS_OUT_NIGHT_CHECK_TIME,
     CONF_COLLECTION_WEEKDAY,
+    CONF_GARBAGE_CART_OUT_HELPER,
     CONF_GARBAGE_CHECK_TIME,
     CONF_GARBAGE_HELPER,
     CONF_ORGANICS,
     CONF_RECYCLING_ANCHOR,
+    CONF_RECYCLING_CART_OUT_HELPER,
     CONF_RECYCLING_CHECK_TIME,
     CONF_RECYCLING_HELPER,
     CONF_YARD_WASTE,
+    DEFAULT_CARTS_OUT_MORNING_CHECK_TIME,
+    DEFAULT_CARTS_OUT_NIGHT_CHECK_TIME,
     DEFAULT_GARBAGE_CHECK_TIME,
     DEFAULT_RECYCLING_CHECK_TIME,
     DOMAIN,
@@ -56,6 +62,16 @@ def _detection_schema(current: dict) -> dict:
         ): selector.EntitySelector(
             selector.EntitySelectorConfig(domain="input_boolean")
         ),
+        _optional_entity_field(
+            CONF_GARBAGE_CART_OUT_HELPER, current
+        ): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="input_boolean")
+        ),
+        _optional_entity_field(
+            CONF_RECYCLING_CART_OUT_HELPER, current
+        ): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="input_boolean")
+        ),
         vol.Required(
             CONF_GARBAGE_CHECK_TIME,
             default=normalize_check_time(
@@ -72,6 +88,22 @@ def _detection_schema(current: dict) -> dict:
             )
             + ":00",
         ): selector.TimeSelector(),
+        vol.Required(
+            CONF_CARTS_OUT_NIGHT_CHECK_TIME,
+            default=normalize_check_time(
+                current.get(CONF_CARTS_OUT_NIGHT_CHECK_TIME),
+                DEFAULT_CARTS_OUT_NIGHT_CHECK_TIME,
+            )
+            + ":00",
+        ): selector.TimeSelector(),
+        vol.Required(
+            CONF_CARTS_OUT_MORNING_CHECK_TIME,
+            default=normalize_check_time(
+                current.get(CONF_CARTS_OUT_MORNING_CHECK_TIME),
+                DEFAULT_CARTS_OUT_MORNING_CHECK_TIME,
+            )
+            + ":00",
+        ): selector.TimeSelector(),
     }
 
 
@@ -85,11 +117,21 @@ def _detection_options(user_input: dict) -> dict:
             user_input.get(CONF_RECYCLING_CHECK_TIME),
             DEFAULT_RECYCLING_CHECK_TIME,
         ),
+        CONF_CARTS_OUT_NIGHT_CHECK_TIME: normalize_check_time(
+            user_input.get(CONF_CARTS_OUT_NIGHT_CHECK_TIME),
+            DEFAULT_CARTS_OUT_NIGHT_CHECK_TIME,
+        ),
+        CONF_CARTS_OUT_MORNING_CHECK_TIME: normalize_check_time(
+            user_input.get(CONF_CARTS_OUT_MORNING_CHECK_TIME),
+            DEFAULT_CARTS_OUT_MORNING_CHECK_TIME,
+        ),
     }
     for key in (
         CONF_CAMERA_ENTITY,
         CONF_GARBAGE_HELPER,
         CONF_RECYCLING_HELPER,
+        CONF_GARBAGE_CART_OUT_HELPER,
+        CONF_RECYCLING_CART_OUT_HELPER,
     ):
         if user_input.get(key):
             options[key] = user_input[key]

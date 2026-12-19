@@ -17,12 +17,21 @@ CONF_RECYCLING_CHECK_TIME = "recycling_check_time"
 # service bridge without the slp_trash domain) can still mark pickup.
 CONF_GARBAGE_HELPER = "garbage_helper"
 CONF_RECYCLING_HELPER = "recycling_helper"
+# Carts-out detection options (1.2.0; optional like the rest).
+CONF_GARBAGE_CART_OUT_HELPER = "garbage_cart_out_helper"
+CONF_RECYCLING_CART_OUT_HELPER = "recycling_cart_out_helper"
+CONF_CARTS_OUT_NIGHT_CHECK_TIME = "carts_out_night_check_time"
+CONF_CARTS_OUT_MORNING_CHECK_TIME = "carts_out_morning_check_time"
 
 # When an external watcher (camera/vision automation) should have
 # confirmed pickup by. Based on observed Dec 2026 collection times:
 # recycling truck ~12:02, garbage truck ~14:34.
 DEFAULT_GARBAGE_CHECK_TIME = "18:00"
 DEFAULT_RECYCLING_CHECK_TIME = "18:00"
+# When a watcher should verify carts are at the curb: the evening
+# before collection and again the morning of.
+DEFAULT_CARTS_OUT_NIGHT_CHECK_TIME = "21:00"
+DEFAULT_CARTS_OUT_MORNING_CHECK_TIME = "06:30"
 
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
 

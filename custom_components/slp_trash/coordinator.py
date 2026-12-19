@@ -18,14 +18,20 @@ from homeassistant.util import dt as dt_util
 from . import pickup_state
 from .const import (
     CONF_CAMERA_ENTITY,
+    CONF_CARTS_OUT_MORNING_CHECK_TIME,
+    CONF_CARTS_OUT_NIGHT_CHECK_TIME,
     CONF_COLLECTION_WEEKDAY,
+    CONF_GARBAGE_CART_OUT_HELPER,
     CONF_GARBAGE_CHECK_TIME,
     CONF_GARBAGE_HELPER,
     CONF_ORGANICS,
     CONF_RECYCLING_ANCHOR,
+    CONF_RECYCLING_CART_OUT_HELPER,
     CONF_RECYCLING_CHECK_TIME,
     CONF_RECYCLING_HELPER,
     CONF_YARD_WASTE,
+    DEFAULT_CARTS_OUT_MORNING_CHECK_TIME,
+    DEFAULT_CARTS_OUT_NIGHT_CHECK_TIME,
     DEFAULT_GARBAGE_CHECK_TIME,
     DEFAULT_RECYCLING_CHECK_TIME,
     DOMAIN,
@@ -96,6 +102,51 @@ class SlpTrashCoordinator(DataUpdateCoordinator[SlpTrashData]):
             return self.recycling_check_time
         return self.garbage_check_time
 
+    @property
+    def carts_out_night_check_time(self) -> str:
+        return pickup_state.normalize_check_time(
+            self.entry.options.get(
+                CONF_CARTS_OUT_NIGHT_CHECK_TIME,
+                self.entry.data.get(CONF_CARTS_OUT_NIGHT_CHECK_TIME),
+            ),
+            DEFAULT_CARTS_OUT_NIGHT_CHECK_TIME,
+        )
+
+    @property
+    def carts_out_morning_check_time(self) -> str:
+        return pickup_state.normalize_check_time(
+            self.entry.options.get(
+                CONF_CARTS_OUT_MORNING_CHECK_TIME,
+                self.entry.data.get(
+                    CONF_CARTS_OUT_MORNING_CHECK_TIME
+                ),
+            ),
+            DEFAULT_CARTS_OUT_MORNING_CHECK_TIME,
+        )
+
+    def cart_out_helper_entity(self, waste_type: str) -> str | None:
+        """Optional input_boolean mirrored with cart-out state."""
+        key = (
+            CONF_RECYCLING_CART_OUT_HELPER
+            if waste_type == "recycling"
+            else CONF_GARBAGE_CART_OUT_HELPER
+        )
+        return self.entry.options.get(key, self.entry.data.get(key))
+
+    def helper_cart_out_verified(
+        self, waste_type: str, today: date
+    ) -> bool:
+        helper = self.cart_out_helper_entity(waste_type)
+        if not helper:
+            return False
+        state = self.hass.states.get(helper)
+        if state is None:
+            return False
+        last_changed = dt_util.as_local(state.last_changed).date()
+        return pickup_state.helper_cart_out_counts(
+            state.state, last_changed, today
+        )
+
     def helper_entity(self, waste_type: str) -> str | None:
         """Optional input_boolean mirrored with this type's state."""
         key = (
@@ -120,19 +171,32 @@ class SlpTrashCoordinator(DataUpdateCoordinator[SlpTrashData]):
     async def _async_set_helper(
         self, waste_type: str, picked_up: bool
     ) -> None:
-        helper = self.helper_entity(waste_type)
+        await self._async_set_helper_entity(
+            self.helper_entity(waste_type), picked_up
+        )
+
+    async def _async_set_cart_out_helper(
+        self, waste_type: str, out: bool
+    ) -> None:
+        await self._async_set_helper_entity(
+            self.cart_out_helper_entity(waste_type), out
+        )
+
+    async def _async_set_helper_entity(
+        self, helper: str | None, on: bool
+    ) -> None:
         if not helper:
             return
         try:
             await self.hass.services.async_call(
                 "input_boolean",
-                "turn_on" if picked_up else "turn_off",
+                "turn_on" if on else "turn_off",
                 {"entity_id": helper},
                 blocking=True,
             )
         except Exception as err:  # noqa: BLE001 - mirroring is best-effort
             _LOGGER.warning(
-                "Could not mirror pickup state to %s: %s", helper, err
+                "Could not mirror state to %s: %s", helper, err
             )
 
     async def async_load_pickup_state(self) -> None:
@@ -149,6 +213,9 @@ class SlpTrashCoordinator(DataUpdateCoordinator[SlpTrashData]):
                 self.hass.async_create_task(
                     self._async_set_helper(waste_type, False)
                 )
+                self.hass.async_create_task(
+                    self._async_set_cart_out_helper(waste_type, False)
+                )
             self.async_update_listeners()
 
         self.entry.async_on_unload(
@@ -162,23 +229,39 @@ class SlpTrashCoordinator(DataUpdateCoordinator[SlpTrashData]):
             for waste_type in pickup_state.PICKUP_TYPES
             if (helper := self.helper_entity(waste_type))
         }
-        if helpers:
+        cart_out_helpers = {
+            helper: waste_type
+            for waste_type in pickup_state.PICKUP_TYPES
+            if (helper := self.cart_out_helper_entity(waste_type))
+        }
+        if helpers or cart_out_helpers:
 
             @callback
             def _helper_changed(event: Event) -> None:
-                waste_type = helpers.get(event.data["entity_id"])
+                entity_id = event.data["entity_id"]
                 new_state = event.data.get("new_state")
-                if waste_type is None or new_state is None:
+                if new_state is None:
                     return
-                self.hass.async_create_task(
-                    self._async_helper_changed(
-                        waste_type, new_state.state == "on"
+                if entity_id in helpers:
+                    self.hass.async_create_task(
+                        self._async_helper_changed(
+                            helpers[entity_id],
+                            new_state.state == "on",
+                        )
                     )
-                )
+                elif entity_id in cart_out_helpers:
+                    self.hass.async_create_task(
+                        self._async_cart_out_helper_changed(
+                            cart_out_helpers[entity_id],
+                            new_state.state == "on",
+                        )
+                    )
 
             self.entry.async_on_unload(
                 async_track_state_change_event(
-                    self.hass, list(helpers), _helper_changed
+                    self.hass,
+                    list(helpers) + list(cart_out_helpers),
+                    _helper_changed,
                 )
             )
 
@@ -211,8 +294,39 @@ class SlpTrashCoordinator(DataUpdateCoordinator[SlpTrashData]):
                 waste_type, picked_up=False, source="helper"
             )
 
-    def collection_date_for(self, waste_type: str, today: date) -> date:
-        """Collection date a mark made today belongs to."""
+    async def _async_cart_out_helper_changed(
+        self, waste_type: str, out: bool
+    ) -> None:
+        """Sync an external cart-out helper toggle into stored state.
+
+        Loop guards mirror the picked-up path. A helper turned off
+        by the midnight reset after a night-before check is ignored:
+        that record was detected yesterday and must survive into
+        collection morning (the stored record carries the state).
+        """
+        today = dt_util.now().date()
+        record = pickup_state.cart_out_record(
+            self.pickup_state, waste_type, today
+        )
+        if out:
+            if record and record.get("out"):
+                return
+            await self.async_mark_cart_out(
+                waste_type, out=True, source="helper"
+            )
+        elif record and record.get("out"):
+            detected = str(record.get("detected_at") or "")
+            now = dt_util.now()
+            if detected[:10] < today.isoformat() and now.hour == 0 \
+                    and now.minute < 2:
+                return  # midnight reset, not a not-out check
+            await self.async_mark_cart_out(
+                waste_type, out=False, source="helper"
+            )
+
+    def _pickup_dates(
+        self, waste_type: str, today: date
+    ) -> list[date]:
         dates: list[date] = []
         if self.data is not None:
             dates.extend(
@@ -239,8 +353,51 @@ class SlpTrashCoordinator(DataUpdateCoordinator[SlpTrashData]):
                 if pickup.waste_type == waste_type
                 and pickup.actual <= today
             )
+        return dates
+
+    def cart_out_collection_date_for(
+        self, waste_type: str, detected: datetime
+    ) -> date:
+        """Collection a carts-out check at `detected` belongs to."""
+        return pickup_state.resolve_cart_out_collection_date(
+            self._pickup_dates(waste_type, detected.date()),
+            waste_type,
+            detected.date(),
+            detected.hour,
+        )
+
+    async def async_mark_cart_out(
+        self,
+        waste_type: str,
+        out: bool = True,
+        detected_at: datetime | None = None,
+        source: str = "service",
+    ) -> None:
+        detected = detected_at or dt_util.now()
+        if detected.tzinfo is None:
+            detected = detected.replace(tzinfo=dt_util.DEFAULT_TIME_ZONE)
+        collection_date = self.cart_out_collection_date_for(
+            waste_type, detected
+        )
+        self.pickup_state = pickup_state.mark_cart_out(
+            self.pickup_state,
+            waste_type,
+            out,
+            collection_date,
+            detected.isoformat(),
+            source,
+        )
+        await self._store.async_save(self.pickup_state)
+        self.async_update_listeners()
+        # Mirror to the helper for upcoming/current collections;
+        # midnight reset turns it off and the record carries state.
+        if collection_date >= dt_util.now().date():
+            await self._async_set_cart_out_helper(waste_type, out)
+
+    def collection_date_for(self, waste_type: str, today: date) -> date:
+        """Collection date a mark made today belongs to."""
         return pickup_state.resolve_collection_date(
-            dates, waste_type, today
+            self._pickup_dates(waste_type, today), waste_type, today
         )
 
     async def async_mark_picked_up(
