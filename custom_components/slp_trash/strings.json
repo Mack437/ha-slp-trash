@@ -3,12 +3,17 @@
     "step": {
       "user": {
         "title": "St. Louis Park Trash",
-        "description": "Pick your collection day and one date when recycling is collected (past or future). The holiday schedule is fetched from the city's Collection Schedule page.",
+        "description": "Pick your collection day and one date when recycling is collected (past or future). The holiday schedule is fetched from the city's Collection Schedule page. Optionally pick the camera that sees your carts and the times pickup should be confirmed by; an external watcher marks pickup via the slp_trash.mark_picked_up service.",
         "data": {
           "collection_weekday": "Collection day",
           "recycling_anchor": "A recycling collection date",
           "organics": "Track organics (weekly)",
-          "yard_waste": "Track yard waste (April-November)"
+          "yard_waste": "Track yard waste (April-November)",
+          "camera_entity": "Cart camera (optional)",
+          "garbage_check_time": "Garbage pickup check time",
+          "recycling_check_time": "Recycling pickup check time",
+          "garbage_helper": "Garbage picked-up helper (optional)",
+          "recycling_helper": "Recycling picked-up helper (optional)"
         }
       }
     },
@@ -17,6 +22,60 @@
     },
     "abort": {
       "already_configured": "This schedule is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Pickup detection",
+        "description": "Camera that sees the carts at the curb, the times garbage/recycling pickup should be confirmed by on collection day, and optional input_boolean helpers mirrored with the picked-up state (turn a helper on to mark pickup; the integration turns it off at midnight). Exposed as attributes on the picked-up binary sensors for automations and watchers.",
+        "data": {
+          "camera_entity": "Cart camera (optional)",
+          "garbage_check_time": "Garbage pickup check time",
+          "recycling_check_time": "Recycling pickup check time",
+          "garbage_helper": "Garbage picked-up helper (optional)",
+          "recycling_helper": "Recycling picked-up helper (optional)"
+        }
+      }
+    }
+  },
+  "services": {
+    "mark_picked_up": {
+      "name": "Mark picked up",
+      "description": "Mark garbage or recycling as picked up (or not) for its current collection date. The picked-up binary sensor stays on for that collection day and auto-resets the next day.",
+      "fields": {
+        "waste_type": {
+          "name": "Waste type",
+          "description": "Which cart was collected."
+        },
+        "picked_up": {
+          "name": "Picked up",
+          "description": "False records an explicit not-picked-up check."
+        },
+        "detected_at": {
+          "name": "Detected at",
+          "description": "When pickup was detected. Defaults to now; its date decides which collection the mark belongs to."
+        },
+        "source": {
+          "name": "Source",
+          "description": "What detected the pickup, e.g. camera. Stored as the sensor's source attribute."
+        }
+      }
+    },
+    "reset_pickups": {
+      "name": "Reset pickups",
+      "description": "Clear stored pickup marks, for one waste type or both.",
+      "fields": {
+        "waste_type": {
+          "name": "Waste type",
+          "description": "Only reset this type. Omit to reset both."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "not_set_up": {
+      "message": "St. Louis Park Trash is not set up."
     }
   }
 }

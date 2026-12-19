@@ -1,0 +1,33 @@
+mark_picked_up:
+  fields:
+    waste_type:
+      required: true
+      selector:
+        select:
+          options:
+            - garbage
+            - recycling
+    picked_up:
+      required: false
+      default: true
+      selector:
+        boolean:
+    detected_at:
+      required: false
+      selector:
+        datetime:
+    source:
+      required: false
+      default: service
+      selector:
+        text:
+
+reset_pickups:
+  fields:
+    waste_type:
+      required: false
+      selector:
+        select:
+          options:
+            - garbage
+            - recycling

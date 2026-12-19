@@ -1,24 +1,108 @@
-"""Config flow: collection day + a known recycling date."""
+"""Config flow: collection day + a known recycling date.
+
+Pickup-detection settings (camera entity + check times) are optional
+and live in entry options, so entries created before 1.1.0 keep
+working with defaults and can set them later via the options flow.
+"""
 from __future__ import annotations
 
 from datetime import date
 
 import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.core import callback
 from homeassistant.helpers import selector
 
 from .const import (
+    CONF_CAMERA_ENTITY,
     CONF_COLLECTION_WEEKDAY,
+    CONF_GARBAGE_CHECK_TIME,
+    CONF_GARBAGE_HELPER,
     CONF_ORGANICS,
     CONF_RECYCLING_ANCHOR,
+    CONF_RECYCLING_CHECK_TIME,
+    CONF_RECYCLING_HELPER,
     CONF_YARD_WASTE,
+    DEFAULT_GARBAGE_CHECK_TIME,
+    DEFAULT_RECYCLING_CHECK_TIME,
     DOMAIN,
     WEEKDAYS,
 )
+from .pickup_state import normalize_check_time
+
+
+def _optional_entity_field(key: str, current: dict):
+    value = current.get(key)
+    if value:
+        return vol.Optional(key, description={"suggested_value": value})
+    return vol.Optional(key)
+
+
+def _detection_schema(current: dict) -> dict:
+    """Camera, helper + check-time fields, prefilled from options."""
+    return {
+        _optional_entity_field(
+            CONF_CAMERA_ENTITY, current
+        ): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="camera")
+        ),
+        _optional_entity_field(
+            CONF_GARBAGE_HELPER, current
+        ): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="input_boolean")
+        ),
+        _optional_entity_field(
+            CONF_RECYCLING_HELPER, current
+        ): selector.EntitySelector(
+            selector.EntitySelectorConfig(domain="input_boolean")
+        ),
+        vol.Required(
+            CONF_GARBAGE_CHECK_TIME,
+            default=normalize_check_time(
+                current.get(CONF_GARBAGE_CHECK_TIME),
+                DEFAULT_GARBAGE_CHECK_TIME,
+            )
+            + ":00",
+        ): selector.TimeSelector(),
+        vol.Required(
+            CONF_RECYCLING_CHECK_TIME,
+            default=normalize_check_time(
+                current.get(CONF_RECYCLING_CHECK_TIME),
+                DEFAULT_RECYCLING_CHECK_TIME,
+            )
+            + ":00",
+        ): selector.TimeSelector(),
+    }
+
+
+def _detection_options(user_input: dict) -> dict:
+    options = {
+        CONF_GARBAGE_CHECK_TIME: normalize_check_time(
+            user_input.get(CONF_GARBAGE_CHECK_TIME),
+            DEFAULT_GARBAGE_CHECK_TIME,
+        ),
+        CONF_RECYCLING_CHECK_TIME: normalize_check_time(
+            user_input.get(CONF_RECYCLING_CHECK_TIME),
+            DEFAULT_RECYCLING_CHECK_TIME,
+        ),
+    }
+    for key in (
+        CONF_CAMERA_ENTITY,
+        CONF_GARBAGE_HELPER,
+        CONF_RECYCLING_HELPER,
+    ):
+        if user_input.get(key):
+            options[key] = user_input[key]
+    return options
 
 
 class SlpTrashConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry):
+        return SlpTrashOptionsFlow()
 
     async def async_step_user(self, user_input=None):
         errors = {}
@@ -40,6 +124,7 @@ class SlpTrashConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         CONF_ORGANICS: user_input[CONF_ORGANICS],
                         CONF_YARD_WASTE: user_input[CONF_YARD_WASTE],
                     },
+                    options=_detection_options(user_input),
                 )
 
         schema = vol.Schema(
@@ -55,8 +140,22 @@ class SlpTrashConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Required(CONF_RECYCLING_ANCHOR): selector.DateSelector(),
                 vol.Required(CONF_ORGANICS, default=True): bool,
                 vol.Required(CONF_YARD_WASTE, default=True): bool,
+                **_detection_schema({}),
             }
         )
         return self.async_show_form(
             step_id="user", data_schema=schema, errors=errors
+        )
+
+
+class SlpTrashOptionsFlow(config_entries.OptionsFlow):
+    async def async_step_init(self, user_input=None):
+        if user_input is not None:
+            return self.async_create_entry(
+                title="", data=_detection_options(user_input)
+            )
+        current = {**self.config_entry.data, **self.config_entry.options}
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(_detection_schema(current)),
         )
